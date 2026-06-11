@@ -56,6 +56,7 @@ class SanaWMLTXDecoderConfig(DecoderConfig):
     ``(0.909375, 0.0)`` (1-step) trade refinement detail for serving latency.
     """
     drop_first_pixel: bool = True
+    skip_refiner: bool = False
 
 
 class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
@@ -98,13 +99,15 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
                 96,
             )
 
-        self.refiner = upstream.DiffusersLTX2Refiner(
-            refiner_root=str(Path(config.refiner_root).expanduser()),
-            gemma_root=str(Path(config.gemma_root).expanduser()),
-            dtype=config.dtype,
-            device="cpu",
-        )
-        self.refiner.offload_video_unused_audio_modules("cpu")
+        self.refiner = None
+        if not config.skip_refiner:
+            self.refiner = upstream.DiffusersLTX2Refiner(
+                refiner_root=str(Path(config.refiner_root).expanduser()),
+                gemma_root=str(Path(config.gemma_root).expanduser()),
+                dtype=config.dtype,
+                device="cpu",
+            )
+            self.refiner.offload_video_unused_audio_modules("cpu")
 
     @property
     def spatial_compression_ratio(self) -> int:
@@ -124,8 +127,9 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
     def _apply(self, fn, recurse: bool = True):
         super()._apply(fn, recurse=recurse)
         device = self.device
-        self.refiner.device = device
-        self.refiner.offload_video_unused_audio_modules("cpu")
+        if self.refiner is not None:
+            self.refiner.device = device
+            self.refiner.offload_video_unused_audio_modules("cpu")
         return self
 
     def to(self, *args: Any, **kwargs: Any) -> "SanaWMLTXDecoder":
@@ -137,10 +141,11 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
                 device_arg = first
         if device_arg is not None:
             device = torch.device(device_arg)
-            self.refiner.device = device
             self.vae.to(device)
-            self.refiner.to(device)
-            self.refiner.offload_video_unused_audio_modules("cpu")
+            if self.refiner is not None:
+                self.refiner.device = device
+                self.refiner.to(device)
+                self.refiner.offload_video_unused_audio_modules("cpu")
         return self
 
     @torch.no_grad()
@@ -174,31 +179,35 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
         n_active_frames: int | None = None,
         **_unused: Any,
     ) -> SanaWMLTXDecoderCache:
-        prompt_embeds, prompt_attention_mask = self.refiner._encode_prompt(prompt)
-        refiner_mod = __import__(
-            "diffusion.refiner.diffusers_ltx2_refiner",
-            fromlist=["RefinerChunkRunner"],
-        )
-        sigmas = torch.tensor(
-            self.config.sigmas,
-            dtype=torch.float32,
-            device=self.device,
-        )
-        runner = refiner_mod.RefinerChunkRunner(
-            self.refiner,
-            prompt_embeds=prompt_embeds,
-            prompt_attention_mask=prompt_attention_mask,
-            fps=float(fps),
-            sigmas=sigmas,
-            source_sink_frames=int(self.config.sink_size),
-            block_size=int(self.config.block_size),
-            kv_max_frames=int(self.config.kv_max_frames),
-            seed=int(self.config.seed),
-            spatial_shape=(int(latent_h), int(latent_w)),
-            n_active_frames=n_active_frames,
-            latent_channels=int(latent_channels),
-            batch_size=1,
-        )
+        runner = None
+        if not self.config.skip_refiner:
+            if self.refiner is None:
+                raise RuntimeError("SANA-WM refiner is not initialized.")
+            prompt_embeds, prompt_attention_mask = self.refiner._encode_prompt(prompt)
+            refiner_mod = __import__(
+                "diffusion.refiner.diffusers_ltx2_refiner",
+                fromlist=["RefinerChunkRunner"],
+            )
+            sigmas = torch.tensor(
+                self.config.sigmas,
+                dtype=torch.float32,
+                device=self.device,
+            )
+            runner = refiner_mod.RefinerChunkRunner(
+                self.refiner,
+                prompt_embeds=prompt_embeds,
+                prompt_attention_mask=prompt_attention_mask,
+                fps=float(fps),
+                sigmas=sigmas,
+                source_sink_frames=int(self.config.sink_size),
+                block_size=int(self.config.block_size),
+                kv_max_frames=int(self.config.kv_max_frames),
+                seed=int(self.config.seed),
+                spatial_shape=(int(latent_h), int(latent_w)),
+                n_active_frames=n_active_frames,
+                latent_channels=int(latent_channels),
+                batch_size=1,
+            )
         ltx_mod = __import__(
             "diffusion.model.ltx2",
             fromlist=["CausalVaeStreamingDecoder"],
@@ -253,13 +262,18 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
             block_start = sink + autoregressive_index * block
         block_end = block_start + int(clean_block.shape[2])
 
-        refined = cache.refiner_runner.refine_block(
-            block_idx=int(autoregressive_index),
-            clean_block=clean_block,
-            block_start=block_start,
-            block_end=block_end,
-            sink_seed_frames=cache.sink_seed if autoregressive_index == 0 else None,
-        )
+        if self.config.skip_refiner:
+            refined = clean_block
+        else:
+            if cache.refiner_runner is None:
+                raise RuntimeError("decoder cache is missing the refiner runner.")
+            refined = cache.refiner_runner.refine_block(
+                block_idx=int(autoregressive_index),
+                clean_block=clean_block,
+                block_start=block_start,
+                block_end=block_end,
+                sink_seed_frames=cache.sink_seed if autoregressive_index == 0 else None,
+            )
         if autoregressive_index == 0:
             assert cache.sink_seed is not None
             decode_latent = torch.cat([cache.sink_seed, refined], dim=2)

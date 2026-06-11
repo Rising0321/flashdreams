@@ -113,6 +113,8 @@ class SanaWMRuntimeConfig:
     refiner_kv_max_frames: int = DEFAULT_REFINER_KV_MAX_FRAMES
     refiner_sigmas: tuple[float, ...] = (0.909375, 0.725, 0.421875, 0.0)
     """Refiner Euler schedule; fewer steps = lower per-chunk latency."""
+    skip_refiner: bool = False
+    """Decode stage-1 latents directly through causal VAE for lower latency."""
     refiner_seed: int = 42
     sink_size: int = 1
     num_cached_blocks: int = 2
@@ -266,6 +268,44 @@ def _write_rgb_video(
     """
     if frames.ndim != 4 or frames.shape[-1] != 3:
         raise ValueError(f"Expected RGB frames [T,H,W,3], got {tuple(frames.shape)}")
+
+    try:
+        return _write_rgb_video_with_encoder(
+            frames,
+            path,
+            fps=fps,
+            encoder=encoder,
+            crf=crf,
+            preset=preset,
+        )
+    except Exception:
+        if encoder == "libx264":
+            raise
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+        logger.warning(
+            "SANA-WM HTTP chunk encoder={} failed; falling back to libx264.",
+            encoder,
+        )
+        return _write_rgb_video_with_encoder(
+            frames,
+            path,
+            fps=fps,
+            encoder="libx264",
+            crf=crf,
+            preset="ultrafast",
+        )
+
+
+def _write_rgb_video_with_encoder(
+    frames: np.ndarray,
+    path: Path,
+    *,
+    fps: int,
+    encoder: str,
+    crf: int,
+    preset: str,
+) -> str:
     import av  # noqa: PLC0415
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -281,11 +321,21 @@ def _write_rgb_video(
         stream.width = int(width)
         stream.height = int(height)
         stream.pix_fmt = "yuv420p"
-        stream.options = {
-            "crf": str(int(crf)),
-            "preset": preset,
-            "tune": "zerolatency",
-        }
+        if "nvenc" in encoder:
+            stream.options = {
+                "preset": "p1" if preset == "ultrafast" else preset,
+                "tune": "ull",
+                "rc": "vbr",
+                "cq": str(int(crf)),
+                "delay": "0",
+                "bf": "0",
+            }
+        else:
+            stream.options = {
+                "crf": str(int(crf)),
+                "preset": preset,
+                "tune": "zerolatency",
+            }
         for frame in frames:
             video_frame = av.VideoFrame.from_ndarray(
                 np.ascontiguousarray(frame), format="rgb24"
@@ -717,6 +767,7 @@ class SanaWMInferenceRuntime:
                 sink_size=int(self.config.sink_size),
                 seed=int(self.config.refiner_seed),
                 sigmas=tuple(float(v) for v in self.config.refiner_sigmas),
+                skip_refiner=bool(self.config.skip_refiner),
             ),
             diffusion_model=dict(
                 seed=int(self.config.seed),

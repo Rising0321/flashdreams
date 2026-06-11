@@ -38,6 +38,7 @@ from flashdreams.serving.webrtc.server import (
 )
 from sana_wm.config import DEFAULT_DEMO_IMAGE, DEFAULT_DEMO_INTRINSICS, DEFAULT_DEMO_PROMPT
 from sana_wm.webrtc.session import (
+    DEFAULT_DENOISING_STEP_LIST,
     DEFAULT_PUBLIC_ICE_SERVER_URLS,
     MAX_UPLOAD_IMAGE_BYTES,
     SanaWMImagePayload,
@@ -102,6 +103,27 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--output-dir", "--output_dir", type=Path, default=Path("outputs/sana_wm_webrtc"))
     parser.add_argument(
+        "--streaming-encoder",
+        "--streaming_encoder",
+        type=str,
+        default="libx264",
+        help="HTTP fallback video encoder, e.g. libx264 or h264_nvenc.",
+    )
+    parser.add_argument(
+        "--streaming-crf",
+        "--streaming_crf",
+        type=int,
+        default=18,
+        help="HTTP fallback H.264 quality knob: lower is higher quality/larger chunks.",
+    )
+    parser.add_argument(
+        "--streaming-preset",
+        "--streaming_preset",
+        type=str,
+        default="ultrafast",
+        help="HTTP fallback encoder preset. h264_nvenc maps ultrafast to p1.",
+    )
+    parser.add_argument(
         "--ice-server",
         "--ice_server",
         action="append",
@@ -146,6 +168,25 @@ def parse_args() -> argparse.Namespace:
             "per-chunk latency at some refinement-quality cost."
         ),
     )
+    parser.add_argument(
+        "--denoising-step-list",
+        "--denoising_step_list",
+        type=str,
+        default=DEFAULT_DENOISING_STEP_LIST,
+        help=(
+            "Comma-separated stage-1 FlowMatch timesteps ending with 0. "
+            "Fewer steps are faster but lower quality, e.g. '1000,0'."
+        ),
+    )
+    parser.add_argument(
+        "--skip-refiner",
+        "--skip_refiner",
+        action="store_true",
+        help=(
+            "Skip the LTX2 refiner and decode stage-1 latents directly through "
+            "the causal VAE. This is lower quality but removes refiner latency."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -172,9 +213,14 @@ def build_runtime_config(args: argparse.Namespace) -> SanaWMRuntimeConfig:
         num_frames=args.num_frames,
         fps=args.fps,
         output_dir=args.output_dir,
+        streaming_encoder=args.streaming_encoder,
+        streaming_crf=int(args.streaming_crf),
+        streaming_preset=args.streaming_preset,
         ice_server_urls=ice_server_urls,
         warmup_chunks=max(0, int(args.warmup_chunks)),
         refiner_sigmas=refiner_sigmas,
+        denoising_step_list=args.denoising_step_list,
+        skip_refiner=bool(args.skip_refiner),
     )
 
 

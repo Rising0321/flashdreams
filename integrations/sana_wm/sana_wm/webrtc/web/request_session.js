@@ -88,6 +88,19 @@ function renderMetrics() {
   fpsValue.textContent = metrics.fps === null ? "--" : String(Math.round(metrics.fps))
 }
 
+function preferHttpTransport() {
+  const params = new URLSearchParams(window.location.search)
+  const forcedTransport = String(params.get("transport") || "").trim().toLowerCase()
+  if (forcedTransport === "http") {
+    return true
+  }
+  if (forcedTransport === "webrtc") {
+    return false
+  }
+  const host = window.location.hostname.toLowerCase()
+  return host.endsWith("seetacloud.com") || window.location.port === "8443"
+}
+
 function applyInitialScene(scene) {
   if (typeof scene.prompt === "string") {
     promptInput.value = scene.prompt
@@ -805,6 +818,10 @@ updateInputButton.addEventListener("click", () => {
 })
 
 connectButton.addEventListener("click", () => {
+  if (httpMode) {
+    void requestHttpChunk()
+    return
+  }
   void connectSession()
 })
 
@@ -830,6 +847,9 @@ loadInitialScene()
   .then(() => {
     setStatus("Ready", "ready")
     logEvent("initial scene loaded")
+    if (preferHttpTransport()) {
+      startHttpMode("public HTTP transport")
+    }
   })
   .catch((error) => {
     setStatus("Error", "error")
