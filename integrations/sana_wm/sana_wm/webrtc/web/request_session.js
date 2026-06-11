@@ -10,6 +10,7 @@ const imageInput = document.getElementById("imageInput")
 const imageName = document.getElementById("imageName")
 const updateInputButton = document.getElementById("updateInputButton")
 const eventLog = document.getElementById("eventLog")
+const logState = document.getElementById("logState")
 const modelValue = document.getElementById("modelValue")
 const resolutionValue = document.getElementById("resolutionValue")
 const framesValue = document.getElementById("framesValue")
@@ -66,6 +67,9 @@ function normalizeKey(key) {
 function setStatus(message, state = "idle") {
   statusText.textContent = message
   document.body.dataset.state = state
+  if (logState) {
+    logState.textContent = state === "idle" ? "Waiting" : message
+  }
 }
 
 function logEvent(message, { level = "info" } = {}) {
@@ -74,7 +78,11 @@ function logEvent(message, { level = "info" } = {}) {
   if (level === "error") {
     entry.classList.add("is-error")
   }
-  entry.textContent = `[${new Date().toLocaleTimeString([], { hour12: false })}] ${message}`
+  const time = document.createElement("time")
+  time.textContent = `[${new Date().toLocaleTimeString([], { hour12: false })}]`
+  const body = document.createElement("span")
+  body.textContent = message
+  entry.append(time, body)
   eventLog.prepend(entry)
   while (eventLog.children.length > 50) {
     eventLog.lastElementChild.remove()

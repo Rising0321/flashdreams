@@ -7,67 +7,86 @@ SPDX-License-Identifier: Apache-2.0
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-store">
   <title>SANA-WM WebRTC Viewer</title>
-  <link rel="stylesheet" href="/static/request_session.css">
+  <link rel="stylesheet" href="/static/request_session.css?v=20260612-omni-layout-2">
 </head>
 <body>
-  <main class="shell">
+  <main class="appShell">
     <section class="stage" aria-label="SANA-WM WebRTC Viewer">
-      <video id="remoteVideo" class="video" autoplay playsinline muted></video>
-      <img id="firstFramePreview" class="preview" alt="Initial frame preview">
-      <div class="shade" aria-hidden="true"></div>
+      <h1 class="srOnly">SANA-WM WebRTC Viewer</h1>
+      <video id="remoteVideo" class="stageVideo" autoplay playsinline muted></video>
+      <img id="firstFramePreview" class="firstFramePreview" alt="Initial frame preview">
+      <div class="stageVignette" aria-hidden="true"></div>
 
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">FlashDreams WebRTC</p>
-          <h1>SANA-WM Streaming</h1>
-        </div>
-        <div class="status" data-state="idle">
-          <span id="statusDot" class="dot" aria-hidden="true"></span>
-          <strong id="statusText">Idle</strong>
-        </div>
+      <header class="brandOverlay" aria-label="FlashDreams">
+        <img class="brandLogo" src="/static/assets/horizontal-dark.svg" alt="FlashDreams">
       </header>
 
-      <section class="panel scene" aria-label="Scene input">
-        <label>
-          <span>Prompt</span>
-          <textarea id="promptInput" rows="4" maxlength="2000"></textarea>
-        </label>
-        <div class="uploadRow">
-          <label class="fileButton">
-            <input id="imageInput" type="file" accept="image/*">
-            <span id="imageName">Choose image</span>
+      <section class="statusCard overlayPanel" aria-live="polite">
+        <span class="panelLabel">Status</span>
+        <div class="statusLine">
+          <span id="statusDot" class="statusDot" aria-hidden="true"></span>
+          <strong id="statusText">Idle</strong>
+        </div>
+        <button id="connectButton" class="connectButton" type="button">Connect Session</button>
+        <details class="sceneEditor">
+          <summary>Scene Input</summary>
+          <label>
+            <span>Prompt</span>
+            <textarea id="promptInput" rows="4" maxlength="2000"></textarea>
           </label>
-          <button id="updateInputButton" type="button">Update Input</button>
+          <div class="uploadRow">
+            <label class="fileButton">
+              <input id="imageInput" type="file" accept="image/*">
+              <span id="imageName">Choose image</span>
+            </label>
+            <button id="updateInputButton" type="button">Update</button>
+          </div>
+        </details>
+      </section>
+
+      <section class="controlCard overlayPanel" aria-label="Controls">
+        <h2><span aria-hidden="true"></span>Controls</h2>
+        <div class="controlRows">
+          <div class="controlRow">
+            <div class="keyPad keyPadDrive" aria-label="Movement controls">
+              <button class="controlKey keyTop" type="button" data-key="w" aria-label="Move forward">W</button>
+              <button class="controlKey" type="button" data-key="a" aria-label="Move left">A</button>
+              <button class="controlKey" type="button" data-key="s" aria-label="Move back">S</button>
+              <button class="controlKey" type="button" data-key="d" aria-label="Move right">D</button>
+            </div>
+            <span>Move</span>
+          </div>
+          <div class="controlRow">
+            <div class="keyPad keyPadLook" aria-label="Camera controls">
+              <button class="controlKey keyTop" type="button" data-key="up" aria-label="Look up">↑</button>
+              <button class="controlKey" type="button" data-key="left" aria-label="Look left">←</button>
+              <button class="controlKey" type="button" data-key="down" aria-label="Look down">↓</button>
+              <button class="controlKey" type="button" data-key="right" aria-label="Look right">→</button>
+            </div>
+            <span>Camera</span>
+          </div>
         </div>
       </section>
 
-      <section class="panel controls" aria-label="Controls">
-        <button id="connectButton" class="primary" type="button">Connect</button>
-        <div class="keyGrid" aria-label="SANA action controls">
-          <button type="button" data-key="w">W</button>
-          <button type="button" data-key="up">Up</button>
-          <button type="button" data-key="a">A</button>
-          <button type="button" data-key="s">S</button>
-          <button type="button" data-key="d">D</button>
-          <button type="button" data-key="left">Left</button>
-          <button type="button" data-key="down">Down</button>
-          <button type="button" data-key="right">Right</button>
+      <section class="logCard overlayPanel" aria-label="Client Logs">
+        <h2><span aria-hidden="true"></span>Client Logs</h2>
+        <div id="eventLog" class="logList" aria-live="polite"></div>
+        <div class="logFooter">
+          <span class="liveDot" aria-hidden="true"></span>
+          <span id="logState">Waiting</span>
         </div>
       </section>
 
-      <section class="metrics" aria-label="Metrics">
+      <section class="metricsBar" aria-label="Session telemetry">
         <div><span>Model</span><strong id="modelValue">--</strong></div>
         <div><span>Resolution</span><strong id="resolutionValue">--</strong></div>
         <div><span>Frames</span><strong id="framesValue">--</strong></div>
         <div><span>FPS</span><strong id="fpsValue">--</strong></div>
       </section>
-
-      <section class="panel logs" aria-label="Logs">
-        <div id="eventLog" class="logList" aria-live="polite"></div>
-      </section>
     </section>
   </main>
-  <script src="/static/request_session.js?v=20260611-fast-http-default" type="module"></script>
+  <script src="/static/request_session.js?v=20260612-omni-layout" type="module"></script>
 </body>
 </html>
