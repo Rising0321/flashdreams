@@ -1,0 +1,73 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SANA-WM WebRTC Viewer</title>
+  <link rel="stylesheet" href="/static/request_session.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="stage" aria-label="SANA-WM WebRTC Viewer">
+      <video id="remoteVideo" class="video" autoplay playsinline muted></video>
+      <img id="firstFramePreview" class="preview" alt="Initial frame preview">
+      <div class="shade" aria-hidden="true"></div>
+
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">FlashDreams WebRTC</p>
+          <h1>SANA-WM Streaming</h1>
+        </div>
+        <div class="status" data-state="idle">
+          <span id="statusDot" class="dot" aria-hidden="true"></span>
+          <strong id="statusText">Idle</strong>
+        </div>
+      </header>
+
+      <section class="panel scene" aria-label="Scene input">
+        <label>
+          <span>Prompt</span>
+          <textarea id="promptInput" rows="4" maxlength="2000"></textarea>
+        </label>
+        <div class="uploadRow">
+          <label class="fileButton">
+            <input id="imageInput" type="file" accept="image/*">
+            <span id="imageName">Choose image</span>
+          </label>
+          <button id="updateInputButton" type="button">Update Input</button>
+        </div>
+      </section>
+
+      <section class="panel controls" aria-label="Controls">
+        <button id="connectButton" class="primary" type="button">Connect</button>
+        <div class="keyGrid" aria-label="SANA action controls">
+          <button type="button" data-key="w">W</button>
+          <button type="button" data-key="up">Up</button>
+          <button type="button" data-key="a">A</button>
+          <button type="button" data-key="s">S</button>
+          <button type="button" data-key="d">D</button>
+          <button type="button" data-key="left">Left</button>
+          <button type="button" data-key="down">Down</button>
+          <button type="button" data-key="right">Right</button>
+        </div>
+      </section>
+
+      <section class="metrics" aria-label="Metrics">
+        <div><span>Model</span><strong id="modelValue">--</strong></div>
+        <div><span>Resolution</span><strong id="resolutionValue">--</strong></div>
+        <div><span>Frames</span><strong id="framesValue">--</strong></div>
+        <div><span>FPS</span><strong id="fpsValue">--</strong></div>
+      </section>
+
+      <section class="panel logs" aria-label="Logs">
+        <div id="eventLog" class="logList" aria-live="polite"></div>
+      </section>
+    </section>
+  </main>
+  <script src="/static/request_session.js?v=20260611-lowlat-2" type="module"></script>
+</body>
+</html>
