@@ -187,6 +187,42 @@ def parse_args() -> argparse.Namespace:
             "the causal VAE. This is lower quality but removes refiner latency."
         ),
     )
+    parser.add_argument(
+        "--no-refiner-compile",
+        "--no_refiner_compile",
+        action="store_true",
+        help="Disable torch.compile for the LTX2 refiner transformer.",
+    )
+    parser.add_argument(
+        "--no-refiner-cuda-graph",
+        "--no_refiner_cuda_graph",
+        action="store_true",
+        help="Disable CUDA Graph replay for steady-state refiner predict steps.",
+    )
+    parser.add_argument(
+        "--stage1-cuda-graph",
+        "--stage1_cuda_graph",
+        dest="stage1_cuda_graph",
+        action="store_true",
+        default=True,
+        help=(
+            "Enable CUDA Graph replay for the steady-state "
+            "Stage-1 denoise path."
+        ),
+    )
+    parser.add_argument(
+        "--no-stage1-cuda-graph",
+        "--no_stage1_cuda_graph",
+        dest="stage1_cuda_graph",
+        action="store_false",
+        help="Keep Stage-1 denoise on the eager path.",
+    )
+    parser.add_argument(
+        "--no-stage1-compile",
+        "--no_stage1_compile",
+        action="store_true",
+        help="Disable torch.compile for the Stage-1 DiT network.",
+    )
     return parser.parse_args()
 
 
@@ -221,6 +257,10 @@ def build_runtime_config(args: argparse.Namespace) -> SanaWMRuntimeConfig:
         refiner_sigmas=refiner_sigmas,
         denoising_step_list=args.denoising_step_list,
         skip_refiner=bool(args.skip_refiner),
+        compile_refiner=not bool(args.no_refiner_compile),
+        refiner_cuda_graph=not bool(args.no_refiner_cuda_graph),
+        stage1_cuda_graph=bool(args.stage1_cuda_graph),
+        stage1_compile_network=not bool(getattr(args, "no_stage1_compile", False)),
     )
 
 

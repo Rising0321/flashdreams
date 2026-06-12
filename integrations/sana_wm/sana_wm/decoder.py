@@ -12,10 +12,16 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from flashdreams.infra.compile import CompileMode
 from flashdreams.infra.decoder import (
     DecoderConfig,
     StreamingDecoderCache,
     StreamingVideoDecoder,
+)
+from sana_wm.refiner_graph import (
+    SanaRefinerChunkRunner,
+    SanaRefinerGraphAdapter,
+    SanaRefinerPredictorProxy,
 )
 from sana_wm.upstream import import_sana_wm, parse_inference_config
 
@@ -57,6 +63,20 @@ class SanaWMLTXDecoderConfig(DecoderConfig):
     """
     drop_first_pixel: bool = True
     skip_refiner: bool = False
+    compile_refiner: bool = True
+    """``torch.compile`` the LTX2 refiner transformer.
+
+    The causal VAE streaming decoder is intentionally left eager because
+    upstream reports that compiling it corrupts cross-chunk state.
+    """
+
+    compile_refiner_mode: CompileMode = "max-autotune-no-cudagraphs"
+    compile_refiner_dynamic: bool = True
+    use_refiner_cuda_graph: bool = True
+    """Enable steady-state CUDA Graph replay for refiner predict steps."""
+
+    refiner_cuda_graph_warmup_iters: int = 2
+    """Eager refiner predict calls before CUDA-graph capture."""
 
 
 class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
@@ -100,6 +120,7 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
             )
 
         self.refiner = None
+        self._refiner_transformer_compiled = False
         if not config.skip_refiner:
             self.refiner = upstream.DiffusersLTX2Refiner(
                 refiner_root=str(Path(config.refiner_root).expanduser()),
@@ -132,6 +153,20 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
             self.refiner.offload_video_unused_audio_modules("cpu")
         return self
 
+    def _compile_refiner_transformer_once(self) -> None:
+        if (
+            self.refiner is None
+            or not self.config.compile_refiner
+            or self._refiner_transformer_compiled
+        ):
+            return
+        self.refiner.transformer = torch.compile(
+            self.refiner.transformer,
+            mode=self.config.compile_refiner_mode,
+            dynamic=self.config.compile_refiner_dynamic,
+        )
+        self._refiner_transformer_compiled = True
+
     def to(self, *args: Any, **kwargs: Any) -> "SanaWMLTXDecoder":
         super().to(*args, **kwargs)
         device_arg = kwargs.get("device")
@@ -146,6 +181,7 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
                 self.refiner.device = device
                 self.refiner.to(device)
                 self.refiner.offload_video_unused_audio_modules("cpu")
+                self._compile_refiner_transformer_once()
         return self
 
     @torch.no_grad()
@@ -183,6 +219,7 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
         if not self.config.skip_refiner:
             if self.refiner is None:
                 raise RuntimeError("SANA-WM refiner is not initialized.")
+            self._compile_refiner_transformer_once()
             prompt_embeds, prompt_attention_mask = self.refiner._encode_prompt(prompt)
             refiner_mod = __import__(
                 "diffusion.refiner.diffusers_ltx2_refiner",
@@ -193,8 +230,9 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
                 dtype=torch.float32,
                 device=self.device,
             )
-            runner = refiner_mod.RefinerChunkRunner(
-                self.refiner,
+            refiner_proxy = SanaRefinerPredictorProxy(self.refiner)
+            upstream_runner = refiner_mod.RefinerChunkRunner(
+                refiner_proxy,
                 prompt_embeds=prompt_embeds,
                 prompt_attention_mask=prompt_attention_mask,
                 fps=float(fps),
@@ -207,6 +245,26 @@ class SanaWMLTXDecoder(StreamingVideoDecoder[SanaWMLTXDecoderCache]):
                 n_active_frames=n_active_frames,
                 latent_channels=int(latent_channels),
                 batch_size=1,
+            )
+            graph_adapter = None
+            if self.config.use_refiner_cuda_graph:
+                max_history_frames = int(self.config.kv_max_frames) - int(
+                    self.config.sink_size
+                )
+                graph_adapter = SanaRefinerGraphAdapter(
+                    refiner=self.refiner,
+                    block_size=int(self.config.block_size),
+                    max_history_frames=max_history_frames,
+                    tokens_per_frame=int(upstream_runner._tokens_per_frame),
+                    history_layer_mask=tuple(
+                        bool(v) for v in upstream_runner._history_layer_mask
+                    ),
+                    warmup_iters=int(self.config.refiner_cuda_graph_warmup_iters),
+                )
+                refiner_proxy.graph_adapter = graph_adapter
+            runner = SanaRefinerChunkRunner(
+                upstream_runner,
+                graph_adapter=graph_adapter,
             )
         ltx_mod = __import__(
             "diffusion.model.ltx2",

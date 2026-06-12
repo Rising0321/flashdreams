@@ -91,6 +91,7 @@ exclude = [
     # Bench / parity-debugging scaffolding for the hy_worldplay integration;
     # not shipped product, mirrors the interactive_drive precedent above.
     "integrations/hy_worldplay/tests/parity_check/**",
+    "integrations/sana_wm/tests/parity_check/**",
 ]
 
 [tool.ty.rules]

@@ -15,7 +15,9 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -23,7 +25,7 @@ from aiohttp import FormData
 from aiohttp.test_utils import TestClient, TestServer
 
 from flashdreams.serving.webrtc.server import SessionBusyError
-from sana_wm.webrtc.server import create_app
+from sana_wm.webrtc.server import build_runtime_config, create_app
 from sana_wm.webrtc.session import (
     SanaWMControlIntegrator,
     SanaWMImagePayload,
@@ -283,3 +285,37 @@ async def test_datachannel_accepts_continuous_keydown_keyup_events() -> None:
     assert managed_session.resampler.event_log_size() == 3
     assert len(managed_session.pending_action_arrivals) == 3
     assert channel.messages == []
+
+
+def test_build_runtime_config_can_disable_refiner_compile() -> None:
+    cfg = build_runtime_config(
+        argparse.Namespace(
+            config_name="sana-wm-streaming-1600m-720p",
+            device="cuda:0",
+            seed=42,
+            image_path=Path("image.png"),
+            prompt_path=Path("prompt.txt"),
+            intrinsics_path=None,
+            num_frames=25,
+            fps=16,
+            output_dir=Path("outputs"),
+            streaming_encoder="libx264",
+            streaming_crf=18,
+            streaming_preset="ultrafast",
+            ice_server=(),
+            no_default_ice_servers=True,
+            warmup_chunks=0,
+            refiner_sigmas="0.909375,0.0",
+            denoising_step_list="1000,0",
+            skip_refiner=False,
+            no_refiner_compile=True,
+            no_refiner_cuda_graph=True,
+            stage1_cuda_graph=False,
+            no_stage1_compile=True,
+        )
+    )
+
+    assert cfg.compile_refiner is False
+    assert cfg.refiner_cuda_graph is False
+    assert cfg.stage1_cuda_graph is False
+    assert cfg.stage1_compile_network is False

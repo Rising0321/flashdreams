@@ -70,7 +70,7 @@ from sana_wm.runner import (
     DEFAULT_DENOISING_STEP_LIST,
     DEFAULT_REFINER_KV_MAX_FRAMES,
 )
-from sana_wm.upstream import import_sana_wm
+from sana_wm.upstream import apply_sana_wm_fast_defaults, import_sana_wm
 
 MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_REMOTE_IMAGE_BYTES = 15 * 1024 * 1024
@@ -115,10 +115,19 @@ class SanaWMRuntimeConfig:
     """Refiner Euler schedule; fewer steps = lower per-chunk latency."""
     skip_refiner: bool = False
     """Decode stage-1 latents directly through causal VAE for lower latency."""
+    compile_refiner: bool = True
+    """Compile the refiner transformer before loopback warmup."""
+    refiner_cuda_graph: bool = True
+    """Capture/replay steady-state refiner predict steps."""
     refiner_seed: int = 42
     sink_size: int = 1
     num_cached_blocks: int = 2
     sink_token: bool = True
+    stage1_cuda_graph: bool = True
+    """Capture/replay the steady-state Stage-1 denoise subgraph."""
+
+    stage1_compile_network: bool = True
+    """Compile the Stage-1 DiT network before CUDA Graph warmup."""
 
     translation_speed: float = 0.025
     rotation_speed_deg: float = 0.6
@@ -747,11 +756,7 @@ class SanaWMInferenceRuntime:
 
         pipeline_config = PIPELINE_CONFIGS[self.config.config_name]
         self._upstream = import_sana_wm(pipeline_config.encoder.sana_repo)  # type: ignore[attr-defined]
-        upstream_streaming = __import__(
-            "inference_video_scripts.wm.inference_sana_wm_streaming",
-            fromlist=["_apply_fast_defaults"],
-        )
-        upstream_streaming._apply_fast_defaults()
+        apply_sana_wm_fast_defaults()
         effective_config = derive_config(
             pipeline_config,
             fps=int(self.config.fps),
@@ -768,6 +773,8 @@ class SanaWMInferenceRuntime:
                 seed=int(self.config.refiner_seed),
                 sigmas=tuple(float(v) for v in self.config.refiner_sigmas),
                 skip_refiner=bool(self.config.skip_refiner),
+                compile_refiner=bool(self.config.compile_refiner),
+                use_refiner_cuda_graph=bool(self.config.refiner_cuda_graph),
             ),
             diffusion_model=dict(
                 seed=int(self.config.seed),
@@ -783,6 +790,8 @@ class SanaWMInferenceRuntime:
                     sink_size=int(self.config.sink_size),
                     num_cached_blocks=int(self.config.num_cached_blocks),
                     sink_token=bool(self.config.sink_token),
+                    compile_network=bool(self.config.stage1_compile_network),
+                    use_cuda_graph=bool(self.config.stage1_cuda_graph),
                 ),
             ),
         )

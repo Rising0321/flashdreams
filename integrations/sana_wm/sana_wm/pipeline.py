@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+import gc
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+import torch
 from torch import Tensor
 
 from flashdreams.infra.pipeline import (
@@ -72,11 +74,13 @@ class SanaWMStreamingPipeline(
         negative_text: str | None = None,
         fps: int | None = None,
         n_active_frames: int | None = None,
+        release_oneshot_encoders: bool = True,
     ) -> SanaWMStreamingPipelineCache:
         """Initialize SANA-WM caches from prompt text and first frame."""
         assert len(text) == 1, "SANA-WM currently supports one prompt per rollout."
         assert self.encoder is not None, "SANA-WM requires a camera encoder."
         assert self.decoder is not None, "SANA-WM requires the LTX decoder."
+        self._ensure_oneshot_encoders_loaded()
         first_latent = self.sana_decoder.encode_first_frame(image)
 
         parent = super().initialize_cache(
@@ -99,11 +103,30 @@ class SanaWMStreamingPipeline(
                 "n_active_frames": n_active_frames,
             },
         )
-        return SanaWMStreamingPipelineCache(
+        cache = SanaWMStreamingPipelineCache(
             transformer_cache=cast(SanaWMStage1TransformerCache, parent.transformer_cache),
             encoder_cache=cast(SanaWMCameraEncoderCache, parent.encoder_cache),
             decoder_cache=cast(SanaWMLTXDecoderCache, parent.decoder_cache),
         )
+        if release_oneshot_encoders:
+            self.release_oneshot_encoders()
+        return cache
+
+    def _ensure_oneshot_encoders_loaded(self) -> None:
+        transformer = self.diffusion_model.transformer
+        ensure = getattr(transformer, "ensure_context_encoder_loaded", None)
+        if callable(ensure):
+            ensure()
+
+    def release_oneshot_encoders(self) -> None:
+        """Free one-shot prompt encoders after per-rollout embeddings are cached."""
+        transformer = self.diffusion_model.transformer
+        release = getattr(transformer, "release_oneshot_encoders", None)
+        if callable(release):
+            release()
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     def get_num_input_frames(self, autoregressive_index: int) -> int:
         """Camera frames expected for the next AR step."""
