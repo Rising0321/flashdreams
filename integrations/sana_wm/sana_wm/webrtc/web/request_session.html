@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Cache-Control" content="no-store">
   <title>SANA-WM WebRTC Viewer</title>
-  <link rel="stylesheet" href="/static/request_session.css?v=20260612-omni-layout-2">
+  <link rel="stylesheet" href="/static/request_session.css?v=20260612-reset-1">
 </head>
 <body>
   <main class="appShell">
@@ -29,7 +29,10 @@ SPDX-License-Identifier: Apache-2.0
           <span id="statusDot" class="statusDot" aria-hidden="true"></span>
           <strong id="statusText">Idle</strong>
         </div>
-        <button id="connectButton" class="connectButton" type="button">Connect Session</button>
+        <div class="sessionActions">
+          <button id="connectButton" class="connectButton" type="button">Connect Session</button>
+          <button id="resetButton" class="resetButton" type="button">Reset Session</button>
+        </div>
         <details class="sceneEditor">
           <summary>Scene Input</summary>
           <label>
@@ -87,6 +90,6 @@ SPDX-License-Identifier: Apache-2.0
       </section>
     </section>
   </main>
-  <script src="/static/request_session.js?v=20260612-omni-layout" type="module"></script>
+  <script src="/static/request_session.js?v=20260612-reset-1" type="module"></script>
 </body>
 </html>

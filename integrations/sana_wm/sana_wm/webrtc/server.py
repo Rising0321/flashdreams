@@ -43,6 +43,7 @@ from sana_wm.webrtc.session import (
     MAX_UPLOAD_IMAGE_BYTES,
     SanaWMImagePayload,
     SanaWMRuntimeConfig,
+    SanaWMRuntimeError,
     SanaWMSessionInput,
     SanaWMWebRTCSessionManager,
     normalize_prompt_text,
@@ -61,6 +62,7 @@ class SanaWMSessionManager(WebRTCSessionManager, Protocol):
     def get_http_status(self) -> dict[str, object]: ...
     def get_http_chunk_path(self, filename: str) -> Path: ...
     async def close_http_session(self) -> None: ...
+    async def reset_session(self) -> dict[str, object]: ...
 
 
 def _get_sana_wm_manager(app: web.Application) -> SanaWMSessionManager:
@@ -279,6 +281,7 @@ def create_app(
     app.router.add_get("/api/session/initial_scene", _initial_scene)
     app.router.add_get("/api/session/first_frame", _first_frame)
     app.router.add_post("/api/session/input", _session_input)
+    app.router.add_post("/api/session/reset", _session_reset)
     app.router.add_post("/api/http/action", _http_action)
     app.router.add_post("/api/http/chunk", _http_chunk)
     app.router.add_get("/api/http/status", _http_status)
@@ -313,6 +316,15 @@ async def _read_upload_bytes(field: BodyPartReader) -> bytes:
                 actual_size=len(data),
             )
     return bytes(data)
+
+
+async def _session_reset(request: web.Request) -> web.StreamResponse:
+    manager = _get_sana_wm_manager(request.app)
+    try:
+        scene = await manager.reset_session()
+    except SanaWMRuntimeError as exc:
+        raise web.HTTPServiceUnavailable(reason=str(exc)) from exc
+    return web.json_response(scene)
 
 
 async def _session_input(request: web.Request) -> web.StreamResponse:

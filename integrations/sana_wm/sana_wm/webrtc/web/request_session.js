@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 const connectButton = document.getElementById("connectButton")
+const resetButton = document.getElementById("resetButton")
 const statusText = document.getElementById("statusText")
 const remoteVideo = document.getElementById("remoteVideo")
 const firstFramePreview = document.getElementById("firstFramePreview")
@@ -279,6 +280,60 @@ function sendControlAction(action) {
   )
   logEvent(`control ${action.event}:${action.key}`)
   return true
+}
+
+function tearDownClientSession() {
+  releaseAllKeys()
+  stopHeartbeat()
+  stopConnectTimeout()
+  stopHttpPolling()
+  if (peerConnection && peerConnection.connectionState !== "closed") {
+    peerConnection.close()
+  }
+  peerConnection = null
+  controlChannel = null
+  connectPromise = null
+  connected = false
+  httpMode = false
+  httpChunkRequestInFlight = false
+  latestHttpChunkIndex = -1
+  connectButton.disabled = false
+  resetMseState()
+  remoteVideo.srcObject = null
+  remoteVideo.removeAttribute("src")
+  document.body.classList.remove("has-video")
+  metrics.frames = null
+  metrics.fps = null
+  renderMetrics()
+}
+
+async function resetSession() {
+  if (resetButton.disabled) {
+    return
+  }
+  resetButton.disabled = true
+  connectButton.disabled = true
+  setStatus("Resetting", "generating")
+  tearDownClientSession()
+  try {
+    const response = await fetch("/api/session/reset", { method: "POST" })
+    if (!response.ok) {
+      const text = (await response.text()).trim().replace(/^\d+:\s*/, "")
+      throw new Error(text || `reset failed (${response.status})`)
+    }
+    applyInitialScene(await response.json())
+    setStatus("Ready", "ready")
+    logEvent("session reset")
+    if (preferHttpTransport()) {
+      startHttpMode("public HTTP transport")
+    }
+  } catch (error) {
+    setStatus("Error", "error")
+    logEvent(`reset failed: ${error.message}`, { level: "error" })
+  } finally {
+    resetButton.disabled = false
+    connectButton.disabled = false
+  }
 }
 
 function resetMseState() {
@@ -831,6 +886,10 @@ connectButton.addEventListener("click", () => {
     return
   }
   void connectSession()
+})
+
+resetButton.addEventListener("click", () => {
+  void resetSession()
 })
 
 remoteVideo.addEventListener("loadedmetadata", () => {

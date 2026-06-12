@@ -850,6 +850,17 @@ class SanaWMInferenceRuntime:
     def _reset_for_new_session_sync(
         self, session_input: SanaWMSessionInput | None
     ) -> None:
+        if (
+            session_input is None
+            and self._current_image is not None
+            and self._prompt is not None
+        ):
+            self._pose_integrator.reset()
+            self._initialize_pipeline_cache_sync(
+                image=self._current_image,
+                prompt=self._prompt,
+            )
+            return
         self._current_image = self._load_session_first_frame(session_input)
         self._prompt = self._load_session_prompt(session_input)
         self._pose_integrator.reset()
@@ -1572,6 +1583,18 @@ class SanaWMWebRTCSessionManager:
             active_session = self._active_session
             self._active_session = None
             await active_session.close()
+
+    async def reset_session(self) -> dict[str, object]:
+        """Close active transport sessions and reinitialize the rollout cache."""
+        if not self._runtime_ready:
+            await self.preload_runtime()
+        await self.close_active_session()
+        await self.close_http_session()
+        await self._runtime.reset_for_new_session(
+            session_input=self._pending_session_input
+        )
+        logger.info("SANA-WM session reset; rollout cache reinitialized.")
+        return self.get_initial_scene()
 
     async def shutdown(self) -> None:
         await self.close_active_session()

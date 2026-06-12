@@ -50,6 +50,7 @@ class FakeSessionManager:
         self.active = False
         self.runtime_ready = False
         self.raise_busy = False
+        self.reset_calls = 0
         self.initial_scene: dict[str, object] = {
             "first_frame_url": "/api/session/first_frame",
             "prompt": "drive through a SANA-WM demo scene",
@@ -93,6 +94,11 @@ class FakeSessionManager:
         self.active = True
         return self.answer_payload
 
+    async def reset_session(self) -> dict[str, object]:
+        self.reset_calls += 1
+        self.active = False
+        return self.initial_scene
+
     async def shutdown(self) -> None:
         self.shutdown_calls += 1
         self.active = False
@@ -128,6 +134,7 @@ async def test_request_session_serves_sana_wm_html() -> None:
         body = await response.text()
         assert response.status == 200
         assert "SANA-WM WebRTC Viewer" in body
+        assert "Reset Session" in body
     finally:
         await client.close()
 
@@ -172,6 +179,22 @@ async def test_initial_scene_route_returns_preview_metadata() -> None:
         payload = await response.json()
         assert response.status == 200
         assert payload == manager.initial_scene
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_session_reset_route_reinitializes_rollout() -> None:
+    manager = FakeSessionManager()
+    manager.active = True
+    client = await _build_client(manager)
+    try:
+        response = await client.post("/api/session/reset")
+        payload = await response.json()
+        assert response.status == 200
+        assert payload == manager.initial_scene
+        assert manager.reset_calls == 1
+        assert manager.active is False
     finally:
         await client.close()
 
